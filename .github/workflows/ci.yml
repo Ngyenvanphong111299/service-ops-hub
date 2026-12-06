@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "cursor/**"]
+  pull_request:
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: file:./ci.db
+      SESSION_SECRET: cccccccccccccccccccccccccccccccc
+      DEMO_NOW: "2026-12-06T12:00:00-06:00"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npx prisma db push
+      - run: npm run db:seed
+      - run: npm test
+      - run: npm run build
+
+  integration:
+    runs-on: ubuntu-latest
+    needs: quality
+    env:
+      DATABASE_URL: file:./integration.db
+      SESSION_SECRET: cccccccccccccccccccccccccccccccc
+      DEMO_NOW: "2026-12-06T12:00:00-06:00"
+      TEST_BASE_URL: http://127.0.0.1:3456
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      - run: npx prisma db push
+      - run: npm run db:seed
+      - run: npm run build
+      - run: npx next start -p 3456 &
+      - run: npx wait-on http://127.0.0.1:3456 -t 60000
+      - run: npm run test:integration
