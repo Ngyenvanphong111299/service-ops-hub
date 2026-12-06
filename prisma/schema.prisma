@@ -1,0 +1,219 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Organization {
+  id               String   @id @default(cuid())
+  name             String
+  timezone         String   @default("America/Chicago")
+  taxBasisPoints   Int      @default(825)
+  bufferMinutes    Int      @default(30)
+  lowStockThreshold Int     @default(5)
+  demoFake         Boolean  @default(true)
+  users            User[]
+  customers        Customer[]
+  technicians      Technician[]
+  priceItems       PriceListItem[]
+  parts            Part[]
+  jobs             Job[]
+  invoices         Invoice[]
+  timeOffs         TimeOff[]
+  auditLogs        AuditLog[]
+  outbox           OutboxMessage[]
+  createdAt        DateTime @default(now())
+}
+
+model User {
+  id             String   @id @default(cuid())
+  email          String   @unique
+  passwordHash   String
+  name           String
+  role           String
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  customerId     String?
+  customer       Customer? @relation(fields: [customerId], references: [id])
+  technicianId   String?
+  technician     Technician? @relation(fields: [technicianId], references: [id])
+  auditLogs      AuditLog[] @relation("AuditActor")
+}
+
+model Customer {
+  id             String   @id @default(cuid())
+  name           String
+  email          String
+  phone          String?
+  demoFake       Boolean  @default(true)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  addresses      ServiceAddress[]
+  jobs           Job[]
+  invoices       Invoice[]
+  users          User[]
+}
+
+model ServiceAddress {
+  id         String   @id @default(cuid())
+  label      String
+  street     String
+  city       String
+  state      String
+  postalCode String
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id])
+  jobs       Job[]
+}
+
+model Technician {
+  id             String   @id @default(cuid())
+  slug           String
+  name           String
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  jobs           Job[]
+  users          User[]
+  timeOffs       TimeOff[]
+}
+
+model PriceListItem {
+  id             String   @id @default(cuid())
+  sku            String
+  name           String
+  kind           String
+  unitPriceCents Int
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, sku])
+}
+
+model Part {
+  id               String @id @default(cuid())
+  sku              String
+  name             String
+  quantityOnHand   Int
+  organizationId   String
+  organization     Organization @relation(fields: [organizationId], references: [id])
+  jobUsages        JobPartUsage[]
+
+  @@unique([organizationId, sku])
+}
+
+model Job {
+  id             String   @id @default(cuid())
+  code           String
+  status         String
+  scheduledStart DateTime
+  scheduledEnd   DateTime
+  completedAt    DateTime?
+  notes          String?
+  demoFake       Boolean  @default(true)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  customerId     String
+  customer       Customer @relation(fields: [customerId], references: [id])
+  addressId      String?
+  address        ServiceAddress? @relation(fields: [addressId], references: [id])
+  technicianId   String
+  technician     Technician @relation(fields: [technicianId], references: [id])
+  partUsages     JobPartUsage[]
+  invoice        Invoice?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([organizationId, code])
+}
+
+model JobPartUsage {
+  id       String @id @default(cuid())
+  quantity Int
+  jobId    String
+  job      Job    @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  partId   String
+  part     Part   @relation(fields: [partId], references: [id])
+}
+
+model Invoice {
+  id             String   @id @default(cuid())
+  number         String
+  status         String
+  discountCents  Int      @default(0)
+  subtotalCents  Int
+  taxCents       Int
+  totalCents     Int
+  issuedAt       DateTime?
+  demoFake       Boolean  @default(true)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  customerId     String
+  customer       Customer @relation(fields: [customerId], references: [id])
+  jobId          String?  @unique
+  job            Job?     @relation(fields: [jobId], references: [id])
+  lines          InvoiceLine[]
+  payments       Payment[]
+  createdAt      DateTime @default(now())
+
+  @@unique([organizationId, number])
+}
+
+model InvoiceLine {
+  id             String  @id @default(cuid())
+  description    String
+  quantity       Float
+  unitPriceCents Int
+  kind           String
+  invoiceId      String
+  invoice        Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+}
+
+model Payment {
+  id                   String   @id @default(cuid())
+  code                 String
+  amountCents          Int
+  paidAt               DateTime
+  provider             String   @default("mock")
+  externalIntentId     String?
+  invoiceId            String
+  invoice              Invoice  @relation(fields: [invoiceId], references: [id])
+  demoFake             Boolean  @default(true)
+
+  @@unique([code])
+}
+
+model TimeOff {
+  id             String   @id @default(cuid())
+  date           String
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  technicianId   String
+  technician     Technician @relation(fields: [technicianId], references: [id])
+}
+
+model AuditLog {
+  id             String   @id @default(cuid())
+  action         String
+  entityType     String
+  entityId       String?
+  metadata       String?
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  actorId        String?
+  actor          User?    @relation("AuditActor", fields: [actorId], references: [id])
+  createdAt      DateTime @default(now())
+}
+
+model OutboxMessage {
+  id             String   @id @default(cuid())
+  channel        String
+  toAddress      String
+  subject        String?
+  body           String
+  sentAt         DateTime @default(now())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+}
